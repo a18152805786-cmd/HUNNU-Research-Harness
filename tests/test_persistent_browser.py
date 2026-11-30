@@ -246,6 +246,99 @@ class AttachTests(unittest.TestCase):
         self.assertTrue(fake.stopped)
 
 
+class _ClosablePage:
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.closed = False
+
+    async def title(self) -> str:
+        return ""
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class LeftoverCnkiSearchPageTests(unittest.TestCase):
+    """Two leftover CNKI result pages make the identity lock stop the run."""
+
+    def test_only_cnki_search_result_urls_count_as_leftovers(self) -> None:
+        from hunnu_harness.browser.playwright_backend import is_stale_cnki_search_page
+
+        for url in (
+            "https://kns.cnki.net/kns8s/defaultresult/index?korder=TI&kw=x",
+            "https://kns.cnki.net/kns8s/search",
+            "https://kns.cnki.net/kns8s/search?q=1",
+            "https://kns.cnki.net/kcms2/article/abstract?v=abc",
+            "https://kns.cnki.net/kcms/detail/detail.aspx?dbcode=CJFD",
+        ):
+            self.assertTrue(is_stale_cnki_search_page(url), url)
+        for url in (
+            "https://kns.cnki.net/kns8s/searchx",
+            "https://kns.cnki.net/kcms2/article/abstractx",
+            "https://academic.oup.com/kns8s/search",
+            "https://kns.cnki.net.evil.example/kns8s/search",
+            "about:blank",
+            "",
+        ):
+            self.assertFalse(is_stale_cnki_search_page(url), url)
+
+    def test_attach_closes_other_result_pages_and_keeps_everything_else(self) -> None:
+        fake = _FakePlaywright()
+        driven = _ClosablePage("about:blank")
+        leftover = _ClosablePage("https://kns.cnki.net/kns8s/defaultresult/index?korder=SU&kw=old")
+        detail = _ClosablePage("https://kns.cnki.net/kcms2/article/abstract?v=old")
+        navi = _ClosablePage("https://navi.cnki.net/knavi/journals/JJYJ/detail")
+        other = _ClosablePage("https://academic.oup.com/journals")
+
+        async def connect(endpoint):  # noqa: ANN001
+            fake.endpoint = endpoint
+            browser = _FakeBrowser()
+            browser.contexts[0].pages = [driven, leftover, detail, navi, other]
+            return browser
+
+        fake.connect_over_cdp = connect
+        browser = PlaywrightBrowser(
+            profile_dir=TEMP_DIR / "attach-profile",
+            downloads_dir=TEMP_DIR / "attach-downloads",
+        )
+        (TEMP_DIR / "attach-profile").mkdir(parents=True, exist_ok=True)
+        with mock.patch(
+            "hunnu_harness.browser.persistent_browser.probe", return_value=RUNNING
+        ), mock.patch("playwright.async_api.async_playwright", return_value=_Starter(fake)):
+            asyncio.run(browser.start())
+
+        self.assertIs(browser.page, driven)
+        self.assertTrue(leftover.closed)
+        self.assertFalse(driven.closed)
+        self.assertTrue(detail.closed)
+        self.assertFalse(navi.closed)
+        self.assertFalse(other.closed)
+
+    def test_the_driven_page_is_kept_even_when_it_is_a_result_page(self) -> None:
+        fake = _FakePlaywright()
+        driven = _ClosablePage("https://kns.cnki.net/kns8s/defaultresult/index?kw=a")
+        leftover = _ClosablePage("https://kns.cnki.net/kns8s/defaultresult/index?kw=b")
+
+        async def connect(endpoint):  # noqa: ANN001
+            browser = _FakeBrowser()
+            browser.contexts[0].pages = [driven, leftover]
+            return browser
+
+        fake.connect_over_cdp = connect
+        (TEMP_DIR / "attach-profile").mkdir(parents=True, exist_ok=True)
+        browser = PlaywrightBrowser(
+            profile_dir=TEMP_DIR / "attach-profile",
+            downloads_dir=TEMP_DIR / "attach-downloads",
+        )
+        with mock.patch(
+            "hunnu_harness.browser.persistent_browser.probe", return_value=RUNNING
+        ), mock.patch("playwright.async_api.async_playwright", return_value=_Starter(fake)):
+            asyncio.run(browser.start())
+
+        self.assertFalse(driven.closed)
+        self.assertTrue(leftover.closed)
+
+
 class _Starter:
     """Stands in for ``async_playwright()``, whose result is awaited via start()."""
 

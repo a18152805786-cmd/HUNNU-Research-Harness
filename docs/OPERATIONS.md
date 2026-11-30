@@ -116,6 +116,16 @@ Oxford 的明确 DOI 请求先通过同一受控 `BrowserCommandPort` 读取固�
 
 Springer 的公开文章与已绑定的机构路径都使用已经核实的官方 PDF 按钮，不再用单独的浏览器上下文 HTTP 请求替代页面操作。公开路径在点击前核对完整 DOI、HTTPS 和精确来源主机，收到文件后使用现有本地文章身份校验，参考文献中引用的 DOI 不能代替本篇 DOI。
 
+**Oxford 入口（2026-11-30 实测）**：湖南师大图书馆的数据库导航（超星 wisdom.chaoxing.com）改成脚本渲染后，Harness 读到的 HTML 里没有 Oxford 条目，运行会以 `SOURCE_LAYOUT_CHANGED`（"JavaScript-rendered resource list exposed no verifiable OxfordAcademic entry"）停下。这是设计好的停机，正规做法是由使用者把入口配置为 Oxford 官网，之后仍走同样的目标身份锁和出版商身份锁：
+
+```powershell
+[Environment]::SetEnvironmentVariable('HUNNU_OXFORD_ROUTE_URL', 'https://academic.oup.com/journals', 'User')   # 新开的终端生效
+```
+
+当天用这个入口按 `--title` 下到了 Clarke & Polselli（2026）和 Chernozhukov 等（2018）两篇 *The Econometrics Journal* 正式版；同一会话里连续请求后 Oxford 弹出人机验证，退出码 2，按规则交给用户。按 `--doi` 请求时仍可能在 Crossref 一步失败，标题请求更稳。
+
+**知网残留检索页（2026-11-30 修复）**：知网的目标页身份锁按“去掉查询参数的网址＋标题”认页面，专用 Research Chrome 里残留的检索结果页（以前的运行或手动检索留下的）和本次检索页看起来完全一样，运行会以 `TargetPageIdentity=uncertain` 停下（9-27、11-27、11-30 都遇到过）。失败运行留下的知网详情页也一样：浏览器重启时“恢复上次会话”会把它们带回来，下一次打开同一篇就出现两个同名详情页。现在接管持久 Research Chrome 时，会关掉本次驱动页以外的知网检索结果页和文章详情页（`/kns8s/defaultresult`、`/kns8s/search`、`/kns8/defaultresult`、`/kns/brief`、`/kcms2/article/abstract`、`/kcms/detail`）；知网期刊导航等其他页面、其他站点、Cookie 和登录都不动。所以别在专用浏览器里手动读知网文章，读到一半的页面会在下一次运行时被关掉。注意不要手动把专用浏览器的标签页全部关掉：最后一个标签页关闭时 Chrome 会整个退出，下一次运行只能重新启动它。
+
 Oxford 人工下载接续需要明确的绝对保存目录：`acquire --source oxfordacademic ... --manual-watch-directory <目录>`，或同义环境变量 `HUNNU_HARNESS_MANUAL_DOWNLOAD_WATCH_DIRECTORY`。可指定 Output 内的约定目录，也可明确指定专用浏览器的实际下载目录；用户应把文件保存到该处。受控 staging 和所有运行证据始终在 Output Root 内。此参数不修改 Chrome 下载设置，不能把临时浏览器 capture 目录当作默认下载目录。
 
 当运行返回 `ACTION_REQUIRED_USER_DOWNLOAD` 时，先检查 `ManualDownloadHandoffPersisted=true`、`StatePath` 和 `StateSHA256`。只有已有真实下载前快照和凭证，才让用户把 PDF 保存到约定目录一次，然后执行纯本地恢复：

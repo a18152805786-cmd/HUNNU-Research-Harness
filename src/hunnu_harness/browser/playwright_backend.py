@@ -54,6 +54,41 @@ DEFAULT_HUMAN_WAIT_POLL_SECONDS = 1.0
 # two rotations reads clean.
 DEFAULT_HUMAN_CLEAR_CONFIRMATIONS = 3
 RESEARCH_CHROME_ENV = "HUNNU_RESEARCH_CHROME"
+
+# CNKI search-result and article-detail pages carry no state of their own: the
+# query or article key lives in the URL, which the target-page identity lock
+# deliberately strips.  Two of them left open in the persistent Research Chrome
+# -- one from an earlier run (Chrome's session restore brings them back after a
+# restart) or a hand search, one from this run -- look identical to that lock,
+# which then stops the run as TargetPageIdentity=uncertain (observed 2026-09-27,
+# 2026-11-27 and twice on 2026-11-30: two result pages, then two detail pages of
+# the same article).  On attach, such leftover CNKI pages other than the one
+# this run will drive are closed.  Other sites, cookies and the sign-in are
+# never touched.
+_CNKI_SEARCH_RESULT_PATHS = (
+    "/kns8s/defaultresult",
+    "/kns8s/search",
+    "/kns8/defaultresult",
+    "/kns/brief",
+    "/kcms2/article/abstract",
+    "/kcms/detail",
+)
+
+
+def is_stale_cnki_search_page(url: str) -> bool:
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(url or "")
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").casefold().rstrip(".")
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    if not (host == "cnki.net" or host.endswith(".cnki.net")):
+        return False
+    path = parsed.path.casefold().rstrip("/")
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in _CNKI_SEARCH_RESULT_PATHS)
 _PageReading = Literal["clear", "gated", "unreadable"]
 
 
@@ -226,6 +261,7 @@ class PlaywrightBrowser:
             self.context = contexts[0] if contexts else await self._browser.new_context()
             self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
             self.attached = True
+            await self._close_leftover_cnki_search_pages()
             await self._direct_downloads_here()
             return
 
@@ -265,6 +301,28 @@ class PlaywrightBrowser:
             )
         self.context = await self._playwright.chromium.launch_persistent_context(**launch_args)
         self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
+
+    async def _close_leftover_cnki_search_pages(self) -> int:
+        """Close leftover CNKI result/detail pages this attached run will not drive.
+
+        The page this run drives is kept even if it is one of them: it is
+        navigated away by the run itself.  Returns how many pages were closed.
+        """
+
+        if self.context is None:
+            return 0
+        closed = 0
+        for candidate in list(getattr(self.context, "pages", []) or []):
+            if candidate is self.page:
+                continue
+            if not is_stale_cnki_search_page(getattr(candidate, "url", "")):
+                continue
+            try:
+                await candidate.close()
+                closed += 1
+            except Exception:  # noqa: BLE001 - a page that will not close stays; the lock still guards
+                continue
+        return closed
 
     async def goto(self, url: str) -> None:
         if not self.page:
