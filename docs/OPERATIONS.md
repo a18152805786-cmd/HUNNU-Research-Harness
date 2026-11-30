@@ -126,6 +126,8 @@ Springer 的公开文章与已绑定的机构路径都使用已经核实的官�
 
 **知网残留检索页（2026-11-30 修复）**：知网的目标页身份锁按“去掉查询参数的网址＋标题”认页面，专用 Research Chrome 里残留的检索结果页（以前的运行或手动检索留下的）和本次检索页看起来完全一样，运行会以 `TargetPageIdentity=uncertain` 停下（9-27、11-27、11-30 都遇到过）。失败运行留下的知网详情页也一样：浏览器重启时“恢复上次会话”会把它们带回来，下一次打开同一篇就出现两个同名详情页。现在接管持久 Research Chrome 时，会关掉本次驱动页以外的知网检索结果页和文章详情页（`/kns8s/defaultresult`、`/kns8s/search`、`/kns8/defaultresult`、`/kns/brief`、`/kcms2/article/abstract`、`/kcms/detail`）；知网期刊导航等其他页面、其他站点、Cookie 和登录都不动。所以别在专用浏览器里手动读知网文章，读到一半的页面会在下一次运行时被关掉。注意不要手动把专用浏览器的标签页全部关掉：最后一个标签页关闭时 Chrome 会整个退出，下一次运行只能重新启动它。
 
+**知网标题角标（2026-11-30 修复）**：知网新版文章页会在一级标题里附带角标，例如 `<span id="corr-video" class="type">附视频</span>`；检索结果行和标签页标题里都没有这个角标，身份锁因此报 `Target title mismatch`，运行停在 `PARTIAL_SUCCESS`（找到但没下）。11-30 王茹婷等（2022，《管理世界》）就是这样被拒的。现在文章页解析器不把标题里 `class="type"` 的角标文字计入题名，其余字符仍须逐字一致。检索结果里题名的半角“?”与请求里的全角“？”会被规范化成同一个字符，不用改写请求题名。
+
 Oxford 人工下载接续需要明确的绝对保存目录：`acquire --source oxfordacademic ... --manual-watch-directory <目录>`，或同义环境变量 `HUNNU_HARNESS_MANUAL_DOWNLOAD_WATCH_DIRECTORY`。可指定 Output 内的约定目录，也可明确指定专用浏览器的实际下载目录；用户应把文件保存到该处。受控 staging 和所有运行证据始终在 Output Root 内。此参数不修改 Chrome 下载设置，不能把临时浏览器 capture 目录当作默认下载目录。
 
 当运行返回 `ACTION_REQUIRED_USER_DOWNLOAD` 时，先检查 `ManualDownloadHandoffPersisted=true`、`StatePath` 和 `StateSHA256`。只有已有真实下载前快照和凭证，才让用户把 PDF 保存到约定目录一次，然后执行纯本地恢复：

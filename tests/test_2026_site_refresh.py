@@ -99,6 +99,29 @@ class CNKI2026FixtureTests(unittest.TestCase):
         )
         self.assertTrue(CNKIAdapter.identity_matches(expected, detail)[0])
 
+    def test_2026_article_title_badge_span_is_not_part_of_the_title(self) -> None:
+        html = fixture("cnki_abstract_2026.html").replace(
+            "<h1>企业数字化转型与资本市场表现——来自股票流动性的经验证据</h1>",
+            "<h1> 企业数字化转型与资本市场表现——来自股票流动性的经验证据    "
+            '<span id="corr-video" class="type" style="">附视频</span>   </h1>',
+            1,
+        )
+        detail = CNKIAdapter.parse_article_html(html, source_url=CNKI_ARTICLE_URL)
+        self.assertEqual(detail.title, "企业数字化转型与资本市场表现——来自股票流动性的经验证据")
+        searched = LiteratureRecord(
+            paper_id="expected",
+            title="企业数字化转型与资本市场表现——来自股票流动性的经验证据",
+            authors=("作者甲", "作者乙"),
+            year="2021",
+            journal="示例期刊",
+            stable_identifier="cjfq:FIXTURE2021001",
+        )
+        self.assertTrue(CNKIAdapter.identity_matches(searched, detail)[0])
+        # Only the badge span is dropped: a different title still fails the lock.
+        changed = html.replace("经验证据    ", "证据    ", 1)
+        other = CNKIAdapter.parse_article_html(changed, source_url=CNKI_ARTICLE_URL)
+        self.assertEqual(CNKIAdapter.identity_matches(searched, other), (False, "Target title mismatch"))
+
     def test_2026_semantics_outrank_stale_legacy_meta_then_old_fixtures_remain_fallbacks(self) -> None:
         html = fixture("cnki_abstract_2026.html").replace(
             "<title>",

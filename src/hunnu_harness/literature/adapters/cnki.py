@@ -716,6 +716,12 @@ class _CNKIHTMLParser(_ScienceDirectHTMLParser):
         self._source_link_captures: list[tuple[int, str, list[str]]] = []
         self._document_title_depth = 0
         self._capture_stack: list[tuple[str, str, list[str]]] = []
+        # CNKI appends badges such as ``<span id="corr-video" class="type">附视频</span>``
+        # inside the article h1 (seen live 2026-11-30 on a 管理世界 paper whose
+        # result row and tab title both read without it).  The badge is page
+        # chrome, not part of the bibliographic title, so its text stays out of
+        # the title block; every other character of the h1 still has to match.
+        self._title_badge_depths: list[int] = []
         # Subtree state is tracked by position in the open-element stack rather
         # than by tag name: a parked ``<div>`` wrapper must stay parked while
         # its ordinary ``<div>`` children open and close inside it.
@@ -814,6 +820,12 @@ class _CNKIHTMLParser(_ScienceDirectHTMLParser):
             self._source_link_captures.append((len(self._open_tags), attributes.get("href", ""), []))
         if attributes.get("id", "").casefold() in _CNKI_2026_DOWNLOAD_CONTROL_IDS:
             self.current_article_markers.add("download")
+        if (
+            lowered not in _VOID_ELEMENTS
+            and "type" in classes
+            and any(open_key == "title" for _, open_key, _ in self._capture_stack)
+        ):
+            self._title_badge_depths.append(len(self._open_tags))
         if key:
             self._capture_stack.append((lowered, key, []))
 
@@ -832,7 +844,9 @@ class _CNKIHTMLParser(_ScienceDirectHTMLParser):
             parts.append(data)
         for _, _, parts in self._source_link_captures:
             parts.append(data)
-        for _, _, parts in self._capture_stack:
+        for _, capture_key, parts in self._capture_stack:
+            if capture_key == "title" and self._title_badge_depths:
+                continue
             parts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
@@ -875,6 +889,7 @@ class _CNKIHTMLParser(_ScienceDirectHTMLParser):
             remaining = len(self._open_tags)
             self._hidden_depths = [depth for depth in self._hidden_depths if depth <= remaining]
             self._non_content_depths = [depth for depth in self._non_content_depths if depth <= remaining]
+            self._title_badge_depths = [depth for depth in self._title_badge_depths if depth <= remaining]
             self._overlay_depths = [depth for depth in self._overlay_depths if depth <= remaining]
             self._institution_header_depths = [
                 depth for depth in self._institution_header_depths if depth <= remaining
